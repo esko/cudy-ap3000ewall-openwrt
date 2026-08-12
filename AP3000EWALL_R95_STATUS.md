@@ -4,17 +4,18 @@ This branch adds an OpenWrt image profile for the Cudy AP3000E Wall v1, board co
 
 ## Status
 
-The image builds, installs, boots, initializes both Wi-Fi radios, preserves the vendor bootloader/recovery layout, and runs LuCI. The internal MT7981 1 GbE PHY (`eth1`) works bidirectionally.
+The image builds, installs, boots, initializes both Wi-Fi radios, preserves the vendor bootloader/recovery layout, and runs LuCI. Both Ethernet ports work bidirectionally.
 
-The external Motorcomm YT8821 2.5 GbE path (`eth0`) still has an unresolved receive-path defect:
+The external Motorcomm YT8821 path (`eth0`) was fixed by deleting the inherited `mediatek,pnswap` property from `sgmiisys0`. The common MT7981 device tree enables both TX and RX polarity inversion, but the R95 vendor device tree has no polarity-swap property. With the inherited swap, carrier and TX worked while every RX counter remained zero. After a clean build, flash, and boot without the swap:
 
-- copper link negotiates successfully;
-- `eth0` transmits and its TX counters increase;
-- an attached managed switch receives those transmitted frames;
-- switch-originated broadcast and ARP traffic does not reach the AP;
-- `eth0` RX packet and byte counters remain exactly zero.
+- `SGMSYS_QPHY_WRAP_CTRL` changed from `0x00000503` to `0x00000500`;
+- `eth0` RX immediately advanced from zero;
+- the AP answered 10/10 LAN pings;
+- the AP reached `1.1.1.1` with 5/5 replies;
+- DNS resolution through `127.0.0.1` returned `openwrt.org`;
+- `eth0` RX increased from 1,781 packets / 587,805 bytes to 1,822 packets / 594,328 bytes during the internet test.
 
-Do not present this branch as production-ready or upstream-ready until bidirectional `eth0` traffic is demonstrated.
+The attached switch currently negotiates the copper side at 1 Gbps. A separate 2.5 GbE copper peer is still required for a throughput/2.5G-negotiation test; the SoC-to-PHY interface remains configured as 2500BASE-X.
 
 ## Hardware facts confirmed on Unit A
 
@@ -43,56 +44,36 @@ The DTS currently uses:
 - an exact `ethernet-phy-id4f51.ea19` YT8821 node
 - GPIO39 reset on the PHY node with 100 ms assertion/deassertion delays
 - GPIO38 interrupt on the PHY node
+- inherited `mediatek,pnswap` explicitly deleted on `sgmiisys0`
 
 The PHY-node reset placement is required by OpenWrt's YT8821 MDIO address-0 collision workaround.
 
-## Tests already performed
+## Root cause and tests
 
-The following did **not** restore receive traffic:
+The root cause is the inherited `mediatek,pnswap` property in the common MT7981 device tree. It sets both low polarity bits in `SGMSYS_QPHY_WRAP_CTRL`. The R95 stock device tree does not request a polarity swap.
+
+The earlier live four-state polarity test was misleading because changing the live PCS register did not reproduce a clean reset/initialization boundary. A clean firmware boot with the property absent produced the decisive result: wrapper register `0x500`, immediate RX traffic, bidirectional LAN traffic, internet reachability, and working DNS.
+
+The following alternatives were tested and did not restore receive traffic:
 
 1. Generic Clause 45 probing versus exact YT8821 ID binding.
 2. Reset on the MDIO bus versus reset on the PHY node.
 3. GPIO39 assertion/deassertion and manual `eth0` down/up cycles.
 4. `2500base-x` versus `sgmii` MAC/PHY mode.
-5. All four MediaTek PCS TX/RX polarity combinations.
-6. Removing the upstream `mediatek,pnswap` setting.
-7. YT8821 forced BX2500 versus automatic BX2500/SGMII mode.
-8. YT8821 analog/tuning register values recovered from stock firmware 2.5.15.
-9. The stock DT's `phy-handle` plus 2500 Mbps `fixed-link` topology.
-10. The MediaTek downstream SGMII0 reset sequence.
-11. A YT8821 SerDes-side loopback attempt; the MAC RX counter still remained zero.
+5. Live writes of all four MediaTek PCS TX/RX polarity combinations.
+6. YT8821 forced BX2500 versus automatic BX2500/SGMII mode.
+7. YT8821 analog/tuning register values recovered from stock firmware 2.5.15.
+8. The stock DT's `phy-handle` plus 2500 Mbps `fixed-link` topology.
+9. The MediaTek downstream SGMII0 reset sequence.
+10. A YT8821 SerDes-side loopback attempt.
+11. Clearing the OpenWrt 6.18 `SGMII_TRXBUF_THR=0x3112` field live.
+12. Setting downstream SGMII framing bit 0 at the 3.125 GBd line rate.
+13. Writing the downstream PCS register `0x108 = 0x02283248`.
+14. Setting `SGMII_REF_CK_SEL`.
+15. Quiescing the internal PHY before cycling `eth0`.
+16. Applying the complete stock 2.5.15 YT8821 tuning sequence and mode 5.
 
-These results make DHCP, VLAN, bridge setup, MAC assignment, userspace configuration, copper autonegotiation, and the basic YT8821 reset workaround unlikely root causes.
-
-## Current investigation boundary
-
-The first unverified stage is the MT7981 receive path:
-
-```text
-YT8821 SerDes -> SGMII0 analog/PCS -> GMAC0 -> GDM1/PSE -> QDMA/PDMA -> eth0
-```
-
-MediaTek downstream diagnostics define:
-
-```c
-#define MTK_SGMII_FALSE_CARRIER_CNT(x) (0x10060028 + ((x) * 0x10000))
-```
-
-The SGMII0 false-carrier counter remained zero while traffic was sent toward the AP, and the Linux `eth0` RX counter also remained zero. Further work should localize the failure with PCS symbol/error counters and GMAC/GDMA ingress counters before changing more DTS properties.
-
-Useful upstream files:
-
-- `drivers/net/pcs/pcs-mtk-lynxi.c`
-- `drivers/net/ethernet/mediatek/mtk_eth_soc.c`
-- `drivers/net/ethernet/mediatek/mtk_eth_path.c`
-- `drivers/net/ethernet/mediatek/mtk_eth_soc.h`
-- `drivers/net/phy/motorcomm.c`
-
-Useful downstream reference:
-
-- MediaTek `mtk-openwrt-feeds`, `mtk_eth_dbg.c` and `mtk_eth_dbg.h`
-- `MTK_SGMII_FALSE_CARRIER_CNT(0)` at physical address `0x10060028`
-- GDM1/GDM2 debug and FSM registers in the Frame Engine register block
+The image also contains OpenWrt's YT8821 MDIO address-0 collision workaround. Its requirements are satisfied by the exact PHY ID and GPIO39 reset on the PHY node.
 
 ## Build
 

@@ -146,6 +146,10 @@
 	};
 };
 
+&sgmiisys0 {
+	/delete-property/ mediatek,pnswap;
+};
+
 &spi0 {
 	pinctrl-names = "default";
 	pinctrl-0 = <&spi0_flash_pins>;
