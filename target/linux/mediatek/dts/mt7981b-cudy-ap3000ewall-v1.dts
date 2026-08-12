@@ -12,9 +12,8 @@
 
 	aliases {
 		/*
-		 * TODO: vendor firmware assigns the bdinfo base address to
-		 * gmac1 and base+1 to gmac0. Confirm against the printed
-		 * label on real hardware before submission.
+		 * Stock 2.4.7 and real hardware assign the bdinfo base
+		 * address to gmac1 and base+1 to gmac0.
 		 */
 		label-mac-device = &gmac1;
 		led-boot = &led_status_blue;
@@ -61,11 +60,9 @@
 	};
 
 	/*
-	 * TODO: the R95 vendor device tree declares this GPIO active low,
-	 * while the upstream Cudy AP3000, AP3000 Wall and AP3000 Outdoor all
-	 * declare the same pin active high. The R95 artifact is followed here.
-	 * If the board reset-loops on roughly a ten second cycle, this
-	 * polarity is the first thing to invert.
+	 * The R95 vendor device tree and real hardware use active low here,
+	 * unlike the upstream Cudy AP3000, AP3000 Wall and AP3000 Outdoor
+	 * boards. A clean OpenWrt boot remained stable with this polarity.
 	 */
 	watchdog-hw {
 		compatible = "linux,wdt-gpio";
@@ -111,26 +108,19 @@
 };
 
 &mdio_bus {
-	/*
-	 * The reset GPIO belongs on the MDIO bus node, otherwise the PHY is
-	 * held in reset while the bus is probed and detection fails.
-	 */
-	reset-gpios = <&pio 39 GPIO_ACTIVE_LOW>;
-	reset-delay-us = <100000>;
-	reset-post-delay-us = <100000>;
 
 	phy1: phy@1 {
 		/*
-		 * Either Realtek RTL8221B-VB-CG or Motorcomm YT8821 depending
-		 * on hardware revision: the R95 vendor device tree lists both
-		 * ethernet-phy-id03a2.a411 and ethernet-phy-id4f51.ea19 on
-		 * this address, so the PHY ID must be probed rather than
-		 * hard-coded.
-		 *
-		 * Unlike the upstream Cudy AP3000, the R95 vendor tree defines
-		 * no interrupt for this PHY, so none is declared here.
+		 * Unit A is fitted with a Motorcomm YT8821. Use the exact ID
+		 * so the driver binds before its reset disables the PHY's
+		 * bogus MDIO address-0 broadcast response.
 		 */
-		compatible = "ethernet-phy-ieee802.3-c45";
+		compatible = "ethernet-phy-id4f51.ea19";
+		reset-assert-us = <100000>;
+		reset-deassert-us = <100000>;
+		reset-gpios = <&pio 39 GPIO_ACTIVE_LOW>;
+		interrupts = <38 IRQ_TYPE_LEVEL_LOW>;
+		interrupt-parent = <&pio>;
 		reg = <1>;
 	};
 };
@@ -206,12 +196,9 @@
 					#size-cells = <1>;
 
 					/*
-					 * TODO: sibling-derived. The R95 vendor
-					 * kernel uses MediaTek's proprietary
-					 * wbsys driver and declares no EEPROM
-					 * node, so the offset is taken from the
-					 * Cudy M3000 / AP3000 family and must be
-					 * validated on real hardware.
+					 * The Factory partition starts with the MT7981
+					 * EEPROM magic and both radios initialize from
+					 * this cell on real hardware.
 					 */
 					eeprom_factory_0: eeprom@0 {
 						reg = <0x0 0x1000>;
