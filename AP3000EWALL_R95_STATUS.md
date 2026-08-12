@@ -10,10 +10,11 @@ The external Motorcomm YT8821 path (`eth0`) was fixed by deleting the inherited 
 
 - `SGMSYS_QPHY_WRAP_CTRL` changed from `0x00000503` to `0x00000500`;
 - `eth0` RX immediately advanced from zero;
-- the AP answered 10/10 LAN pings;
+- the AP answered 100/100 LAN pings with zero loss;
 - the AP reached `1.1.1.1` with 5/5 replies;
 - DNS resolution through `127.0.0.1` returned `openwrt.org`;
 - `eth0` RX increased from 1,781 packets / 587,805 bytes to 1,822 packets / 594,328 bytes during the internet test.
+- 64 MiB SSH streams completed in both directions over the repaired path.
 
 The attached switch currently negotiates the copper side at 1 Gbps. A separate 2.5 GbE copper peer is still required for a throughput/2.5G-negotiation test; the SoC-to-PHY interface remains configured as 2500BASE-X.
 
